@@ -341,6 +341,20 @@ test("invalid inputs return invalid-input conflicts with side, code, offset, lin
   }
 });
 
+test("parser rejects excessive JSON nesting as a syntax issue", () => {
+  let nested = "[]";
+  for (let i = 0; i < 3000; i += 1) {
+    nested = `[${nested}]`;
+  }
+  const deep = `{"lockfileVersion":2,"configVersion":1,"workspaces":{"":{"name":"root"}},"packageExtensions":{"pkg":${nested}},"packages":{}}`;
+  const parsed = parseJsonc(deep);
+  assert.equal(parsed.ok, false);
+  if (!parsed.ok) {
+    assert.equal(parsed.issue.code, "syntax");
+    assert.match(parsed.issue.message, /nesting depth/i);
+  }
+});
+
 test("invalid base conflicts even when ours and theirs are valid and identical", () => {
   const result = mergeLockfile({
     base: "not json",

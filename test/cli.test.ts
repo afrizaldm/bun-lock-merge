@@ -342,6 +342,59 @@ test("operational errors exit 2, keep stdout empty, and leave destinations untou
   assert.deepEqual(leftovers, []);
 });
 
+test("--output rejects an input path that differs only by case on case-insensitive filesystems", { skip: process.platform !== "win32" }, (t) => {
+  const dir = tempDir(t, "bun-lock-merge-cli-case-");
+  const fixture = fixturePaths("dep-same-package-different-version");
+  const baseFile = path.join(dir, "base.lock");
+  const oursFile = path.join(dir, "ours.lock");
+  const theirsFile = path.join(dir, "theirs.lock");
+  fs.copyFileSync(fixture.base, baseFile);
+  fs.copyFileSync(fixture.ours, oursFile);
+  fs.copyFileSync(fixture.theirs, theirsFile);
+  const beforeOurs = fs.readFileSync(oursFile, "utf8");
+  const result = runCli([
+    "merge",
+    baseFile,
+    oursFile,
+    theirsFile,
+    "--output",
+    path.join(dir, "OURS.LOCK"),
+  ]);
+  assert.equal(result.status, 2);
+  assert.equal(result.stdout, "");
+  assert.ok(
+    result.stderr.includes("--output must not be the same file as an input"),
+  );
+  assert.equal(fs.readFileSync(oursFile, "utf8"), beforeOurs);
+  assert.deepEqual(
+    fs.readdirSync(dir).filter((name) => name.endsWith(".tmp")),
+    [],
+  );
+});
+
+test("deeply nested lockfile content is a conflict exit 1, not an operational error", (t) => {
+  const dir = tempDir(t, "bun-lock-merge-cli-deep-");
+  let nested = "[]";
+  for (let i = 0; i < 3000; i += 1) {
+    nested = `[${nested}]`;
+  }
+  const deep = `{"lockfileVersion":2,"configVersion":1,"workspaces":{"":{"name":"root"}},"packageExtensions":{"pkg":${nested}},"packages":{}}`;
+  const baseFile = path.join(dir, "base.lock");
+  const oursFile = path.join(dir, "ours.lock");
+  const theirsFile = path.join(dir, "theirs.lock");
+  fs.writeFileSync(baseFile, cleanBase);
+  fs.writeFileSync(oursFile, deep);
+  fs.writeFileSync(theirsFile, cleanBase);
+  const result = runCli(["merge", baseFile, oursFile, theirsFile]);
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout.startsWith("<<<<<<< ours\n"), true);
+  assert.ok(result.stdout.includes(deep));
+  assert.equal(
+    result.stderr,
+    "bun-lock-merge: 1 conflict(s); conflict markers written\n",
+  );
+});
+
 test("merge-driver CLI writes only the current file, stays quiet on stdout, and reports quoted pathnames", (t) => {
   const dir = tempDir(t, "bun-lock-merge-cli-driver-");
   const spacedDir = path.join(dir, "path with spaces");

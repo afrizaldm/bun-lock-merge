@@ -7,7 +7,7 @@ import type {
   MergeOptions,
   MergeResult,
 } from "./index.js";
-import type { JsonObject, MemberNode } from "./jsonc.js";
+import type { CommentToken, JsonObject, MemberNode } from "./jsonc.js";
 import {
   closingMarker,
   detectTargetEol,
@@ -982,6 +982,22 @@ function memberPostWithoutComma(member: MemberNode, text: string): string {
   return text.slice(member.value.end, member.rawEnd);
 }
 
+function memberEndsWithLineComment(
+  member: MemberNode,
+  doc: SourceDoc,
+): boolean {
+  let last: CommentToken | null = null;
+  for (const token of doc.comments) {
+    if (token.start < member.snippetStart) continue;
+    if (token.start >= member.rawEnd) break;
+    last = token;
+  }
+  if (last === null || last.block || last.end < member.value.end) {
+    return false;
+  }
+  return /^[ \t]*$/.test(doc.text.slice(last.end, member.rawEnd));
+}
+
 function renderMemberSnippet(
   member: MemberNode,
   doc: SourceDoc,
@@ -1126,11 +1142,28 @@ function emitPlanObject(
   }
 
   if (entries.length === 0) {
-    if (ast.members.length === 0 && plan.wrapperOverride === null) {
-      emitter.append(text.slice(ast.start, ast.end));
-    } else {
-      emitter.append("{}");
+    if (plan.wrapperOverride === null) {
+      if (ast.members.length === 0) {
+        emitter.append(text.slice(ast.start, ast.end));
+      } else {
+        emitter.append("{}");
+      }
+      return;
     }
+    const override = plan.wrapperOverride;
+    const oast = override.ast;
+    const otext = override.doc.text;
+    let interior: string;
+    if (oast.members.length === 0) {
+      interior = normalizeEol(
+        otext.slice(oast.openBrace + 1, oast.closeBrace),
+        eol,
+      );
+    } else {
+      const { prefix, suffix } = emitObjectPrefixSuffix(plan, emitter, eol);
+      interior = prefix + suffix;
+    }
+    emitter.append("{" + interior + "}");
     return;
   }
 
@@ -1154,7 +1187,7 @@ function emitPlanObject(
 
   emitter.append("{");
 
-  let previousWasConflict = false;
+  let previousEndedWithEol = false;
   for (let i = 0; i < entries.length; i += 1) {
     const entry = entries[i]!;
     const last = i === entries.length - 1;
@@ -1173,7 +1206,7 @@ function emitPlanObject(
     } else {
       separator = eol;
     }
-    if (previousWasConflict) {
+    if (previousEndedWithEol) {
       separator = stripLeadingEolOnly(separator);
     }
     if (entry.op === "conflict") {
@@ -1201,12 +1234,13 @@ function emitPlanObject(
         entry.hasOurs,
         entry.hasTheirs,
       );
-      previousWasConflict = true;
+      previousEndedWithEol = true;
       continue;
     }
     if (separator.length > 0) {
       emitter.append(separator);
     }
+    let endedWithLineComment = false;
     if (entry.op === "keep") {
       if (entry.inner !== null) {
         const inner = entry.inner;
@@ -1219,9 +1253,11 @@ function emitPlanObject(
           emitter.append(pre);
           emitPlanObject(emitter, inner, ctx);
           emitter.append((keepComma ? "," : "") + post);
+          endedWithLineComment = memberEndsWithLineComment(m, plan.doc);
         } else {
           let pre = text.slice(m.snippetStart, m.value.start);
           let post = memberPostWithoutComma(m, text);
+          endedWithLineComment = memberEndsWithLineComment(m, plan.doc);
           if (override.member !== null) {
             const tm = override.member;
             const otext = override.doc.text;
@@ -1229,6 +1265,7 @@ function emitPlanObject(
               normalizeEol(otext.slice(tm.snippetStart, tm.keyStart), eol) +
               text.slice(m.keyStart, m.value.start);
             post = normalizeEol(memberPostWithoutComma(tm, otext), eol);
+            endedWithLineComment = memberEndsWithLineComment(tm, override.doc);
           }
           emitter.append(pre);
           emitPlanObject(emitter, inner, ctx);
@@ -1241,6 +1278,7 @@ function emitPlanObject(
         } else {
           emitter.append(renderMemberSnippet(m, plan.doc, true, eol));
         }
+        endedWithLineComment = memberEndsWithLineComment(m, plan.doc);
       }
     } else if (entry.op === "replace") {
       emitter.append(
@@ -1251,6 +1289,10 @@ function emitPlanObject(
           eol,
         ),
       );
+      endedWithLineComment = memberEndsWithLineComment(
+        entry.theirsMember,
+        entry.theirsDoc,
+      );
     } else if (entry.op === "insert") {
       emitter.append(
         renderMemberSnippet(
@@ -1260,11 +1302,18 @@ function emitPlanObject(
           eol,
         ),
       );
+      endedWithLineComment = memberEndsWithLineComment(
+        entry.theirsMember,
+        entry.theirsDoc,
+      );
     }
-    previousWasConflict = false;
+    if (endedWithLineComment) {
+      emitter.append(eol);
+    }
+    previousEndedWithEol = endedWithLineComment;
   }
 
-  if (previousWasConflict) {
+  if (previousEndedWithEol) {
     suffix = stripOneLeadingEol(suffix);
   }
   emitter.append(suffix);
@@ -1405,10 +1454,11 @@ export function runMerge(
     );
   }
 
+  const rootEmitDoc = rootOverride !== null ? rootOverride.doc : oursDoc;
   const emitter = new Emitter(markerSize, eol);
-  emitter.append(oursDoc.text.slice(0, oursDoc.rootAst.start));
+  emitter.append(rootEmitDoc.text.slice(0, rootEmitDoc.rootAst.start));
   emitPlanObject(emitter, rootPlan, ctx);
-  emitter.append(oursDoc.text.slice(oursDoc.rootAst.end));
+  emitter.append(rootEmitDoc.text.slice(rootEmitDoc.rootAst.end));
   const conflicts = emitter.conflictList();
   if (conflicts.length === 0) {
     return cleanResult(emitter.text());

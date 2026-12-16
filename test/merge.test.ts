@@ -1549,6 +1549,154 @@ test("clean structural merge preserves untouched ours bytes (comments, trailing 
   parseSem(result.text);
 });
 
+test("clean merge keeps theirs line comments valid in our compact inline objects", () => {
+  const make = (deps: string): string => `{
+  "lockfileVersion": 2,
+  "configVersion": 1,
+  "workspaces": {
+    "": { "name": "root" },
+    "packages/app": {
+      "name": "@fixture/app",
+      "version": "1.0.0",
+      "dependencies": ${deps},
+    },
+  },
+  "packages": {
+    "@fixture/app": ["@fixture/app@workspace:packages/app"],
+  },
+}
+`;
+  const base = make(`{
+        "a": "1.0.0",
+        "b": "1.0.0",
+      }`);
+  const ours = make(`{ "a": "1.0.0", "b": "1.0.0" }`);
+  const theirsCases = [
+    {
+      note: "a note",
+      text: make(`{
+        "a": "1.0.0", // a note
+        "b": "1.0.0",
+      }`),
+    },
+    {
+      note: "b note",
+      text: make(`{
+        "a": "1.0.0",
+        "b": "1.0.0", // b note
+      }`),
+    },
+  ];
+  for (const theirs of theirsCases) {
+    const result = merge(base, ours, theirs.text);
+    assertClean(result);
+    const parsed = parseSem(result.text);
+    assert.equal(semEqual(parsed, parseSem(ours)), true);
+    assert.match(result.text, new RegExp(`// ${theirs.note}\\r?\\n`));
+  }
+});
+
+test("root comments before and after the root object participate in merge", () => {
+  const body = (name: string, spec: string): string => `{
+  "lockfileVersion": 2,
+  "configVersion": 1,
+  "workspaces": {
+    "": { "name": "${name}" },
+    "packages/app": {
+      "name": "@fixture/app",
+      "version": "1.0.0",
+      "dependencies": {
+        "a": "${spec}",
+      },
+    },
+  },
+  "packages": {
+    "@fixture/app": ["@fixture/app@workspace:packages/app"],
+  },
+}
+`;
+  const base = `// base header\n${body("root", "1.0.0")}// base footer\n`;
+  const oursHeader = `// base header\n${body("root-ours", "2.0.0")}// base footer\n`;
+  const theirsHeader = `// theirs header\n${body("root", "1.0.0")}// theirs footer\n`;
+
+  const oneSided = merge(base, oursHeader, theirsHeader);
+  assertClean(oneSided);
+  assert.equal(oneSided.text.startsWith("// theirs header\n{"), true);
+  assert.equal(oneSided.text.endsWith("}\n// theirs footer\n"), true);
+  assert.equal(oneSided.text.includes("// base header"), false);
+  assert.equal(oneSided.text.includes("// base footer"), false);
+  assert.equal(semEqual(parseSem(oneSided.text), parseSem(oursHeader)), true);
+
+  const bothChangedHeader = merge(
+    base,
+    `// ours header\n${body("root-ours", "2.0.0")}// base footer\n`,
+    theirsHeader,
+  );
+  assertConflict(bothChangedHeader);
+  assert.equal(bothChangedHeader.conflicts.length, 1);
+  assert.equal(bothChangedHeader.conflicts[0]!.kind, "comment");
+  assert.deepEqual(bothChangedHeader.conflicts[0]!.path, []);
+});
+
+test("wrapper comments on empty containers survive one-sided comment edits", () => {
+  const make = (name: string, comment: string): string => `{
+  "lockfileVersion": 2,
+  "configVersion": 1,
+  "workspaces": {
+    "": { "name": "${name}" },
+    "packages/app": {
+      "name": "@fixture/app",
+      "version": "1.0.0",
+    },
+  },
+  "overrides": {
+    // ${comment}
+  },
+  "packages": {
+    "@fixture/app": ["@fixture/app@workspace:packages/app"],
+  },
+}
+`;
+  const base = make("root", "base note");
+  const ours = make("root-ours", "base note");
+  const theirs = make("root", "theirs note");
+  const theirsComment = merge(base, ours, theirs);
+  assertClean(theirsComment);
+  parseSem(theirsComment.text);
+  assert.equal(theirsComment.text.includes("// theirs note"), true);
+  assert.equal(theirsComment.text.includes("// base note"), false);
+  assert.equal(semEqual(parseSem(theirsComment.text), parseSem(ours)), true);
+
+  const oursComment = merge(base, make("root", "ours note"), make("root-theirs", "base note"));
+  assertClean(oursComment);
+  parseSem(oursComment.text);
+  assert.equal(oursComment.text.includes("// ours note"), true);
+  assert.equal(oursComment.text.includes("// base note"), false);
+  assert.equal(
+    semEqual(parseSem(oursComment.text), parseSem(make("root-theirs", "base note"))),
+    true,
+  );
+});
+
+test("excessive JSON nesting returns invalid-input instead of throwing", () => {
+  let nested = "[]";
+  for (let i = 0; i < 3000; i += 1) {
+    nested = `[${nested}]`;
+  }
+  const deep = `{"lockfileVersion":2,"configVersion":1,"workspaces":{"":{"name":"root"}},"packageExtensions":{"pkg":${nested}},"packages":{}}`;
+  const valid = simpleLock();
+  const result = merge(valid, deep, valid);
+  assertConflict(result);
+  assert.equal(result.conflicts.length, 1);
+  assert.equal(result.conflicts[0]!.kind, "invalid-input");
+  assert.deepEqual(result.conflicts[0]!.path, []);
+  assert.equal(result.issues.length, 1);
+  assert.equal(result.issues[0]!.side, "ours");
+  assert.equal(result.issues[0]!.code, "syntax");
+  assert.match(result.issues[0]!.message, /nesting depth/i);
+  assert.equal(result.text.startsWith("<<<<<<< ours\n"), true);
+});
+
 test("explicit fixture 1 surgical preservation keeps unrelated package entries byte-identical to ours", () => {
   const dir = path.resolve(
     process.cwd(),

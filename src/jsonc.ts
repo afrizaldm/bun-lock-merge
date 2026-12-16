@@ -440,6 +440,8 @@ class Lexer {
   }
 }
 
+const MAX_NESTING_DEPTH = 128;
+
 class Parser {
   private lookahead: Token | null = null;
 
@@ -467,7 +469,7 @@ class Parser {
     if (token.kind !== "{") {
       this.fail("syntax", "Root value must be an object", token.start);
     }
-    const root = this.parseObject();
+    const root = this.parseObject(1);
     const after = this.peek();
     if (after.kind !== "eof") {
       this.fail("syntax", "Trailing content after root object", after.start);
@@ -475,13 +477,25 @@ class Parser {
     return root;
   }
 
-  private parseValue(): JsonNode {
+  private checkDepth(depth: number, token: Token): void {
+    if (depth > MAX_NESTING_DEPTH) {
+      this.fail(
+        "syntax",
+        `JSON nesting depth exceeds limit of ${MAX_NESTING_DEPTH}`,
+        token.start,
+      );
+    }
+  }
+
+  private parseValue(depth: number): JsonNode {
     const token = this.peek();
     switch (token.kind) {
       case "{":
-        return this.parseObject();
+        this.checkDepth(depth, token);
+        return this.parseObject(depth);
       case "[":
-        return this.parseArray();
+        this.checkDepth(depth, token);
+        return this.parseArray(depth);
       case "string": {
         this.consume();
         return {
@@ -520,7 +534,7 @@ class Parser {
     }
   }
 
-  private parseObject(): JsonObject {
+  private parseObject(depth: number): JsonObject {
     const open = this.consume();
     const members: MemberNode[] = [];
     const seen = new Set<string>();
@@ -555,7 +569,7 @@ class Parser {
         this.fail("syntax", "Expected ':' after object key", colon.start);
       }
       this.consume();
-      const value = this.parseValue();
+      const value = this.parseValue(depth + 1);
       const member: MemberNode = {
         key,
         keyRaw: keyToken.raw,
@@ -604,7 +618,7 @@ class Parser {
     }
   }
 
-  private parseArray(): JsonArray {
+  private parseArray(depth: number): JsonArray {
     const open = this.consume();
     const elements: JsonNode[] = [];
     while (true) {
@@ -618,7 +632,7 @@ class Parser {
           elements,
         };
       }
-      const value = this.parseValue();
+      const value = this.parseValue(depth + 1);
       elements.push(value);
       const sep = this.peek();
       if (sep.kind === ",") {

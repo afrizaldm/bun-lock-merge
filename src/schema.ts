@@ -196,6 +196,8 @@ function wrapperSignature(
   const parts: string[] = [];
   if (outer !== null) {
     parts.push(...commentSig(doc, outer.snippetStart, ast.start));
+  } else {
+    parts.push(...commentSig(doc, 0, ast.start));
   }
   if (ast.members.length === 0) {
     parts.push(...commentSig(doc, ast.openBrace + 1, ast.closeBrace));
@@ -213,6 +215,8 @@ function wrapperSignature(
   }
   if (outer !== null) {
     parts.push(...commentSig(doc, ast.end, outer.rawEnd));
+  } else {
+    parts.push(...commentSig(doc, ast.end, doc.text.length));
   }
   return parts;
 }

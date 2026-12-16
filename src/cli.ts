@@ -129,6 +129,33 @@ function parseMarkerSize(value: string): number | null {
   return parsed;
 }
 
+function comparablePath(filePath: string): string {
+  let resolved = path.resolve(filePath);
+  try {
+    resolved = fs.realpathSync.native(resolved);
+  } catch {
+    // A destination that does not exist yet keeps its resolved spelling.
+  }
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
+function sameFile(a: string, b: string): boolean {
+  if (comparablePath(a) === comparablePath(b)) {
+    return true;
+  }
+  try {
+    const statA = fs.statSync(a);
+    const statB = fs.statSync(b);
+    return (
+      statA.ino !== 0 &&
+      statA.dev === statB.dev &&
+      statA.ino === statB.ino
+    );
+  } catch {
+    return false;
+  }
+}
+
 function usageError(message: string): IoResult {
   return {
     code: 2,
@@ -205,10 +232,11 @@ function runDirectMerge(args: readonly string[]): IoResult {
   let resolvedOutput: string | null = null;
   if (outputFile !== null) {
     resolvedOutput = path.resolve(outputFile);
-    const inputPaths = [baseFile, oursFile, theirsFile].map((file) =>
-      path.resolve(file),
-    );
-    if (inputPaths.includes(resolvedOutput)) {
+    if (
+      sameFile(outputFile, baseFile) ||
+      sameFile(outputFile, oursFile) ||
+      sameFile(outputFile, theirsFile)
+    ) {
       return usageError("--output must not be the same file as an input");
     }
   }
