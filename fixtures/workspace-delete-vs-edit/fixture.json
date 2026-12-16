@@ -1,0 +1,21 @@
+{
+  "name": "workspace-delete-vs-edit",
+  "description": "Base has workspaces packages/app and packages/lib with their tuples. Ours removes packages/lib; theirs keeps it and changes its version to 1.1.0.",
+  "expectedStatus": "conflict",
+  "expectedExitCode": 1,
+  "markerSize": 7,
+  "expectedConflicts": [
+    {
+      "kind": "ambiguous",
+      "path": [
+        "workspaces",
+        "packages/lib"
+      ]
+    }
+  ],
+  "bunValidSides": [
+    "base",
+    "ours",
+    "theirs"
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "name": "unknown-top-level-field-in-theirs",
+  "description": "Theirs bun.lock is a normal Bun 1.4.5 output plus an extra root member futureField: { enabled: true }; base and ours are normal outputs.",
+  "expectedStatus": "conflict",
+  "expectedExitCode": 1,
+  "markerSize": 7,
+  "expectedConflicts": [
+    {
+      "kind": "invalid-input",
+      "path": []
+    }
+  ],
+  "bunValidSides": [
+    "base",
+    "ours"
+  ]
+}

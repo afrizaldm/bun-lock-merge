@@ -1,0 +1,10 @@
+{
+  "name": "fixture-root",
+  "private": true,
+  "dependencies": {
+    "left-pad": "1.3.0",
+    "is-number": "7.0.0",
+    "is-even": "1.0.0"
+  },
+  "trustedDependencies": ["left-pad"]
+}

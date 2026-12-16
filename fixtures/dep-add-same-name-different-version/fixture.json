@@ -1,0 +1,30 @@
+{
+  "name": "dep-add-same-name-different-version",
+  "description": "packages/app has no is-number in base. Ours adds is-number 7.0.0 and theirs adds is-number 6.0.0.",
+  "expectedStatus": "conflict",
+  "expectedExitCode": 1,
+  "markerSize": 7,
+  "expectedConflicts": [
+    {
+      "kind": "content",
+      "path": [
+        "workspaces",
+        "packages/app",
+        "dependencies",
+        "is-number"
+      ]
+    },
+    {
+      "kind": "content",
+      "path": [
+        "packages",
+        "is-number"
+      ]
+    }
+  ],
+  "bunValidSides": [
+    "base",
+    "ours",
+    "theirs"
+  ]
+}

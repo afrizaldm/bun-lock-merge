@@ -1,0 +1,30 @@
+{
+  "name": "dep-same-package-different-version",
+  "description": "Workspace packages/app pins is-number 6.0.0 in base; ours bumps it to 7.0.0 and theirs bumps it to 3.0.0. kind-of and left-pad are unrelated clean dependencies.",
+  "expectedStatus": "conflict",
+  "expectedExitCode": 1,
+  "markerSize": 7,
+  "expectedConflicts": [
+    {
+      "kind": "content",
+      "path": [
+        "workspaces",
+        "packages/app",
+        "dependencies",
+        "is-number"
+      ]
+    },
+    {
+      "kind": "content",
+      "path": [
+        "packages",
+        "is-number"
+      ]
+    }
+  ],
+  "bunValidSides": [
+    "base",
+    "ours",
+    "theirs"
+  ]
+}

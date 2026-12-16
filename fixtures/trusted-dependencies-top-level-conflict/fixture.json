@@ -1,0 +1,20 @@
+{
+  "name": "trusted-dependencies-top-level-conflict",
+  "description": "Root has dependencies left-pad, is-number, and is-even with trustedDependencies [left-pad]. Ours adds is-number to the trusted list; theirs adds is-even.",
+  "expectedStatus": "conflict",
+  "expectedExitCode": 1,
+  "markerSize": 7,
+  "expectedConflicts": [
+    {
+      "kind": "content",
+      "path": [
+        "trustedDependencies"
+      ]
+    }
+  ],
+  "bunValidSides": [
+    "base",
+    "ours",
+    "theirs"
+  ]
+}

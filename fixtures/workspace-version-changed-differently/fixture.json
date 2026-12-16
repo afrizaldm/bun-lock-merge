@@ -1,0 +1,22 @@
+{
+  "name": "workspace-version-changed-differently",
+  "description": "Workspace packages/app is version 1.0.0 in base; ours changes it to 1.1.0 and theirs to 2.0.0 while package tuples stay unchanged.",
+  "expectedStatus": "conflict",
+  "expectedExitCode": 1,
+  "markerSize": 7,
+  "expectedConflicts": [
+    {
+      "kind": "content",
+      "path": [
+        "workspaces",
+        "packages/app",
+        "version"
+      ]
+    }
+  ],
+  "bunValidSides": [
+    "base",
+    "ours",
+    "theirs"
+  ]
+}

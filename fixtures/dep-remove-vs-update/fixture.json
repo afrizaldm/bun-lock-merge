@@ -1,0 +1,30 @@
+{
+  "name": "dep-remove-vs-update",
+  "description": "Base packages/app pins is-number 7.0.0. Ours removes the dependency and theirs bumps it to 6.0.0.",
+  "expectedStatus": "conflict",
+  "expectedExitCode": 1,
+  "markerSize": 7,
+  "expectedConflicts": [
+    {
+      "kind": "content",
+      "path": [
+        "workspaces",
+        "packages/app",
+        "dependencies",
+        "is-number"
+      ]
+    },
+    {
+      "kind": "content",
+      "path": [
+        "packages",
+        "is-number"
+      ]
+    }
+  ],
+  "bunValidSides": [
+    "base",
+    "ours",
+    "theirs"
+  ]
+}

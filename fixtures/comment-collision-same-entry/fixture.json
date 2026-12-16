@@ -1,0 +1,21 @@
+{
+  "name": "comment-collision-same-entry",
+  "description": "Base Bun lockfile has a comment attached to package is-number (// base note). Ours edits it to // ours note and theirs to // theirs note; package values are identical.",
+  "expectedStatus": "conflict",
+  "expectedExitCode": 1,
+  "markerSize": 7,
+  "expectedConflicts": [
+    {
+      "kind": "comment",
+      "path": [
+        "packages",
+        "is-number"
+      ]
+    }
+  ],
+  "bunValidSides": [
+    "base",
+    "ours",
+    "theirs"
+  ]
+}
