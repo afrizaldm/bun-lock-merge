@@ -1454,11 +1454,22 @@ export function runMerge(
     );
   }
 
-  const rootEmitDoc = rootOverride !== null ? rootOverride.doc : oursDoc;
   const emitter = new Emitter(markerSize, eol);
-  emitter.append(rootEmitDoc.text.slice(0, rootEmitDoc.rootAst.start));
+  if (rootOverride !== null) {
+    const rootDoc = rootOverride.doc;
+    emitter.append(
+      normalizeEol(rootDoc.text.slice(0, rootDoc.rootAst.start), eol),
+    );
+  } else {
+    emitter.append(oursDoc.text.slice(0, oursDoc.rootAst.start));
+  }
   emitPlanObject(emitter, rootPlan, ctx);
-  emitter.append(rootEmitDoc.text.slice(rootEmitDoc.rootAst.end));
+  if (rootOverride !== null) {
+    const rootDoc = rootOverride.doc;
+    emitter.append(normalizeEol(rootDoc.text.slice(rootDoc.rootAst.end), eol));
+  } else {
+    emitter.append(oursDoc.text.slice(oursDoc.rootAst.end));
+  }
   const conflicts = emitter.conflictList();
   if (conflicts.length === 0) {
     return cleanResult(emitter.text());

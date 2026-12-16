@@ -1638,6 +1638,98 @@ test("root comments before and after the root object participate in merge", () =
   assert.deepEqual(bothChangedHeader.conflicts[0]!.path, []);
 });
 
+test("root wrapper comments from theirs follow the target line ending across LF and CRLF", () => {
+  const body = (name: string, spec: string, rootTailComment?: string): string => `{
+  "lockfileVersion": 2,
+  "configVersion": 1,
+  "workspaces": {
+    "": { "name": "${name}" },
+    "packages/app": {
+      "name": "@fixture/app",
+      "version": "1.0.0",
+      "dependencies": {
+        "a": "${spec}",
+      },
+    },
+  },
+  "packages": {
+    "@fixture/app": ["@fixture/app@workspace:packages/app"],
+  },${rootTailComment !== undefined ? `\n  // ${rootTailComment}` : ""}
+}
+`;
+  const withEol = (text: string, eol: "\n" | "\r\n"): string =>
+    eol === "\n" ? text : text.replace(/\n/g, "\r\n");
+  const assertOnlyEol = (text: string, eol: "\n" | "\r\n"): void => {
+    if (eol === "\n") {
+      assert.equal(text.includes("\r"), false);
+    } else {
+      assert.equal(/(^|[^\r])\n/.test(text), false);
+      assert.equal(/\r(?!\n)/.test(text), false);
+    }
+  };
+  const directions: ReadonlyArray<{
+    target: "\n" | "\r\n";
+    oursEol: "\n" | "\r\n";
+    theirsEol: "\n" | "\r\n";
+  }> = [
+    { target: "\n", oursEol: "\n", theirsEol: "\r\n" },
+    { target: "\r\n", oursEol: "\r\n", theirsEol: "\n" },
+  ];
+  for (const dir of directions) {
+    const base = `// base header\n${body("root", "1.0.0")}// base footer\n`;
+    const ours = withEol(
+      `// base header\n${body("root-ours", "2.0.0")}// base footer\n`,
+      dir.oursEol,
+    );
+    const theirs = withEol(
+      `// theirs header\n${body("root", "1.0.0")}// theirs footer\n`,
+      dir.theirsEol,
+    );
+    const headerFooter = merge(base, ours, theirs);
+    assertClean(headerFooter);
+    assertOnlyEol(headerFooter.text, dir.target);
+    assert.equal(
+      headerFooter.text.startsWith(`// theirs header${dir.target}{`),
+      true,
+    );
+    assert.equal(
+      headerFooter.text.endsWith(`}${dir.target}// theirs footer${dir.target}`),
+      true,
+    );
+    assert.equal(
+      semEqual(parseSem(headerFooter.text), parseSem(ours)),
+      true,
+    );
+
+    const wrapperBase = withEol(
+      `// base header\n${body("root", "1.0.0", "base root note")}// base footer\n`,
+      "\n",
+    );
+    const wrapperOurs = withEol(
+      `// base header\n${body("root-ours", "2.0.0", "base root note")}// base footer\n`,
+      dir.oursEol,
+    );
+    const wrapperTheirs = withEol(
+      `// base header\n${body("root", "1.0.0", "theirs root note")}// base footer\n`,
+      dir.theirsEol,
+    );
+    const innerWrapper = merge(wrapperBase, wrapperOurs, wrapperTheirs);
+    assertClean(innerWrapper);
+    assertOnlyEol(innerWrapper.text, dir.target);
+    assert.equal(
+      innerWrapper.text.includes(
+        `  // theirs root note${dir.target}}`,
+      ),
+      true,
+    );
+    assert.equal(innerWrapper.text.includes("// base root note"), false);
+    assert.equal(
+      semEqual(parseSem(innerWrapper.text), parseSem(wrapperOurs)),
+      true,
+    );
+  }
+});
+
 test("wrapper comments on empty containers survive one-sided comment edits", () => {
   const make = (name: string, comment: string): string => `{
   "lockfileVersion": 2,
