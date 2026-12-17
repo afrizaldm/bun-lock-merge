@@ -206,8 +206,13 @@ test("public library contract exports, version, and purity checks", () => {
   assert.equal(packageJson.name, "bun-lock-merge");
   assert.equal(packageJson.version, "0.1.0");
   assert.equal(publicModule.VERSION, packageJson.version);
-  assert.equal(packageJson.private, true);
-  assert.equal(packageJson.license, "UNLICENSED");
+  assert.equal("private" in packageJson, false);
+  assert.equal(packageJson.license, "MIT");
+  assert.deepEqual(packageJson.publishConfig, { access: "public" });
+  assert.equal(
+    (packageJson.repository as { url?: string }).url,
+    "git+https://github.com/afrizaldm/bun-lock-merge.git",
+  );
   assert.equal(packageJson.type, "module");
   assert.deepEqual(packageJson.engines, { node: ">=20" });
   assert.equal("dependencies" in packageJson, false);

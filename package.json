@@ -1,10 +1,31 @@
 {
   "name": "bun-lock-merge",
   "version": "0.1.0",
-  "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT",
   "type": "module",
   "description": "Three-way merge driver and CLI for bun.lock conflicts",
+  "author": "Afrizal Mahendra",
+  "keywords": [
+    "bun",
+    "bun.lock",
+    "lockfile",
+    "merge",
+    "merge-driver",
+    "git",
+    "jsonc",
+    "cli"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/afrizaldm/bun-lock-merge.git"
+  },
+  "homepage": "https://github.com/afrizaldm/bun-lock-merge#readme",
+  "bugs": {
+    "url": "https://github.com/afrizaldm/bun-lock-merge/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "engines": {
     "node": ">=20"
   },
