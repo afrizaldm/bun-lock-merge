@@ -27,6 +27,46 @@ node dist/cli.js --help
 
 0.1.0 is packed and installed from a local tarball only. There is no registry publication, no remote repository metadata, and no publish configuration in `package.json`.
 
+## Using with Bun
+
+`bun-lock-merge` is designed for `bun.lock` files written by Bun. The package itself is a Node.js 20+ ESM package with zero runtime dependencies, so Bun is not required to run the tool, but Bun projects can install the packed tarball locally and run the CLI with Bun.
+
+From the repository root, create the local tarball first:
+
+```sh
+npm ci
+npm run build
+npm pack
+```
+
+Then, in the Bun project that needs the merger:
+
+```sh
+bun add <path-to>/bun-lock-merge-0.1.0.tgz
+bun run bun-lock-merge --version
+bun run bun-lock-merge merge <base> <ours> <theirs> [--output <file>] [--marker-size <n>]
+```
+
+When running from a checkout without installing the package, the built CLI also works directly with Bun:
+
+```sh
+bun dist/cli.js merge <base> <ours> <theirs>
+```
+
+After applying a clean merge in a Bun project, run Bun's frozen lockfile check against the project's `package.json` and workspace files:
+
+```sh
+bun install --frozen-lockfile --ignore-scripts
+```
+
+To use the Git merge driver in a Bun project, add the `.gitattributes` line and configure the driver from the next section. If the package is installed locally with `bun add`, the driver command can use the project-local binary:
+
+```sh
+git config --local merge.bun-lock-merge.driver 'bun run bun-lock-merge merge-driver %O %A %B %L "%P"'
+```
+
+Bun's frozen install remains the final semantic check. `bun-lock-merge` itself never invokes Bun, Git, or network calls.
+
 ## Quickstart: direct merge
 
 Merge three lockfiles directly with the `merge` command:
