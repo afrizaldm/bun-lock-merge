@@ -10,7 +10,7 @@ const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptDir, "..");
 const fixturesDir = path.join(repoRoot, "fixtures");
 const sides = ["base", "ours", "theirs"];
-const EXPECTED_BUN_VERSION = "1.4.5";
+const SUPPORTED_BUN_VERSION = /^1\.(?:4\.5|5\.\d+)(?:[-+].*)?$/;
 
 function run(command, args, options = {}) {
   return execFileSync(command, args, {
@@ -32,9 +32,9 @@ function main() {
     return 1;
   }
   console.log(`Bun version: ${bunVersion}`);
-  if (bunVersion !== EXPECTED_BUN_VERSION) {
+  if (!SUPPORTED_BUN_VERSION.test(bunVersion)) {
     console.error(
-      `FAIL expected Bun ${EXPECTED_BUN_VERSION} for fixture verification, found ${bunVersion}`,
+      `FAIL expected Bun 1.4.5 or 1.5.x for fixture verification, found ${bunVersion}`,
     );
     return 1;
   }

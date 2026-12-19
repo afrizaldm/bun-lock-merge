@@ -74,7 +74,7 @@ test("--help and --version follow the CLI contract", () => {
   for (const needle of [
     "merge",
     "merge-driver",
-    "%O %A %B %L %P",
+    "%O %A %B %L",
     "ours",
     "theirs",
     "7",
@@ -84,6 +84,7 @@ test("--help and --version follow the CLI contract", () => {
   ]) {
     assert.ok(help.stdout.includes(needle), `help should mention ${needle}`);
   }
+  assert.ok(help.stdout.includes("ignored-pathname"));
   const version = runCli(["--version"]);
   assert.equal(version.status, 0);
   assert.equal(version.stdout, "0.1.0\n");
@@ -112,7 +113,7 @@ test("usage errors exit 2 with empty stdout and a help hint", () => {
     ["merge", "a", "b", "c", "--marker-size", "abc"],
     ["merge", "a", "b", "c", "--marker-size", "7.5"],
     ["merge-driver"],
-    ["merge-driver", "a", "b", "c", "7"],
+    ["merge-driver", "a", "b", "c"],
     ["merge-driver", "a", "b", "c", "7", "p", "extra"],
   ];
   for (const args of bad) {
@@ -395,7 +396,7 @@ test("deeply nested lockfile content is a conflict exit 1, not an operational er
   );
 });
 
-test("merge-driver CLI writes only the current file, stays quiet on stdout, and reports quoted pathnames", (t) => {
+test("merge-driver CLI accepts four arguments, ignores an optional fifth, writes only the current file, and uses a constant diagnostic", (t) => {
   const dir = tempDir(t, "bun-lock-merge-cli-driver-");
   const spacedDir = path.join(dir, "path with spaces");
   fs.mkdirSync(spacedDir);
@@ -414,14 +415,7 @@ test("merge-driver CLI writes only the current file, stays quiet on stdout, and 
   fs.writeFileSync(current, cleanBase);
   fs.writeFileSync(other, cleanBase);
 
-  const clean = runCli([
-    "merge-driver",
-    ancestor,
-    current,
-    other,
-    "7",
-    'nested "dir"/bun.lock',
-  ]);
+  const clean = runCli(["merge-driver", ancestor, current, other, "7"]);
   assert.equal(clean.status, 0);
   assert.equal(clean.stdout, "");
   assert.equal(clean.stderr, "");
@@ -429,16 +423,17 @@ test("merge-driver CLI writes only the current file, stays quiet on stdout, and 
   assert.equal(fs.readFileSync(other, "utf8"), cleanBase);
 
   fs.writeFileSync(current, cleanBase);
-  const cleanOurs = runCli([
+  const cleanWithIgnoredPathname = runCli([
     "merge-driver",
     ancestor,
     current,
     other,
     "7",
-    "packages/app/bun.lock",
+    'nested "dir"/bun.lock',
   ]);
-  assert.equal(cleanOurs.status, 0);
-  assert.equal(cleanOurs.stderr, "");
+  assert.equal(cleanWithIgnoredPathname.status, 0);
+  assert.equal(cleanWithIgnoredPathname.stdout, "");
+  assert.equal(cleanWithIgnoredPathname.stderr, "");
 
   const fixture = fixturePaths("dep-same-package-different-version");
   const base = fs.readFileSync(fixture.base, "utf8");
@@ -453,20 +448,12 @@ test("merge-driver CLI writes only the current file, stays quiet on stdout, and 
     theirs: fixtureTheirs,
   });
   assert.equal(expected.status, "conflict");
-  const pathname = 'dir with spaces/"bun.lock"';
-  const conflict = runCli([
-    "merge-driver",
-    ancestor,
-    current,
-    other,
-    "7",
-    pathname,
-  ]);
+  const conflict = runCli(["merge-driver", ancestor, current, other, "7"]);
   assert.equal(conflict.status, 1);
   assert.equal(conflict.stdout, "");
   assert.equal(
     conflict.stderr,
-    `bun-lock-merge: 2 conflict(s) in ${JSON.stringify(pathname)}; conflict markers written\n`,
+    "bun-lock-merge: 2 conflict(s); conflict markers written\n",
   );
   assert.equal(fs.readFileSync(current, "utf8"), expected.text);
   assert.equal(fs.readFileSync(ancestor, "utf8"), base);
@@ -476,29 +463,34 @@ test("merge-driver CLI writes only the current file, stays quiet on stdout, and 
     0,
   );
 
-  const before = fs.readFileSync(current, "utf8");
-  const badSize = runCli([
+  fs.writeFileSync(current, fixtureOurs);
+  const maliciousPathname = 'dir with spaces/$(touch pwned)/`touch pwned2`/"bun.lock"';
+  const conflictWithIgnoredPathname = runCli([
     "merge-driver",
     ancestor,
     current,
     other,
-    "6",
-    "bun.lock",
+    "7",
+    maliciousPathname,
   ]);
+  assert.equal(conflictWithIgnoredPathname.status, 1);
+  assert.equal(conflictWithIgnoredPathname.stdout, "");
+  assert.equal(conflictWithIgnoredPathname.stderr, conflict.stderr);
+  assert.equal(
+    conflictWithIgnoredPathname.stderr.includes("pwned"),
+    false,
+  );
+  assert.equal(fs.readFileSync(current, "utf8"), expected.text);
+
+  const before = fs.readFileSync(current, "utf8");
+  const badSize = runCli(["merge-driver", ancestor, current, other, "6"]);
   assert.equal(badSize.status, 2);
   assert.equal(badSize.stdout, "");
   assert.equal(fs.readFileSync(current, "utf8"), before);
 
   fs.writeFileSync(other, Buffer.from([0xff, 0xfe, 0x00]));
   const badOtherBytes = fs.readFileSync(other);
-  const badUtf8 = runCli([
-    "merge-driver",
-    ancestor,
-    current,
-    other,
-    "7",
-    "bun.lock",
-  ]);
+  const badUtf8 = runCli(["merge-driver", ancestor, current, other, "7"]);
   assert.equal(badUtf8.status, 2);
   assert.equal(badUtf8.stdout, "");
   assert.equal(fs.readFileSync(current, "utf8"), before);

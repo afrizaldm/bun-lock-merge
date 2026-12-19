@@ -10,7 +10,7 @@ const HELPTEXT = `bun-lock-merge ${VERSION}
 
 Usage:
   bun-lock-merge merge <base> <ours> <theirs> [--output <file>] [--marker-size <n>]
-  bun-lock-merge merge-driver <ancestor> <current> <other> <marker-size> <pathname>
+  bun-lock-merge merge-driver <ancestor> <current> <other> <marker-size> [ignored-pathname]
   bun-lock-merge --help
   bun-lock-merge --version
 
@@ -20,10 +20,11 @@ Direct merge:
   --marker-size <n> sets the marker character count (integer 7..64, default 7).
 
 Git merge driver:
-  merge-driver takes exactly five arguments in Git placeholder order:
-    %O %A %B %L %P
+  merge-driver takes four required arguments in Git placeholder order:
+    %O %A %B %L
   ancestor (%O), current (%A, ours and the only output file), other (%B),
-  marker size (%L as an integer 7..64), and pathname (%P, diagnostic only).
+  and marker size (%L as an integer 7..64). An optional fifth pathname
+  argument is accepted and ignored; it is never used or printed.
   It writes the result atomically to %A only and prints nothing to stdout.
 
 Conflict markers:
@@ -288,13 +289,17 @@ function runDirectMerge(args: readonly string[]): IoResult {
 }
 
 function runMergeDriver(args: readonly string[]): IoResult {
-  if (args.length !== 5) {
+  if (args.length !== 4 && args.length !== 5) {
     return operationalError(
-      "merge-driver expects exactly five arguments: <ancestor> <current> <other> <marker-size> <pathname>",
+      "merge-driver expects four arguments (<ancestor> <current> <other> <marker-size>) and accepts an optional ignored pathname",
     );
   }
-  const [ancestorFile, currentFile, otherFile, markerSizeText, pathname] =
-    args as [string, string, string, string, string];
+  const [ancestorFile, currentFile, otherFile, markerSizeText] = args as [
+    string,
+    string,
+    string,
+    string,
+  ];
   const markerSize = parseMarkerSize(markerSizeText);
   if (markerSize === null) {
     return operationalError(
@@ -332,7 +337,7 @@ function runMergeDriver(args: readonly string[]): IoResult {
     return {
       code: 1,
       stdout: "",
-      stderr: `bun-lock-merge: ${result.conflicts.length} conflict(s) in ${JSON.stringify(pathname)}; conflict markers written\n`,
+      stderr: `bun-lock-merge: ${result.conflicts.length} conflict(s); conflict markers written\n`,
     };
   }
   return { code: 0, stdout: "", stderr: "" };

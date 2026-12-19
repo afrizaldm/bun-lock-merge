@@ -267,6 +267,59 @@ test("public library contract exports, version, and purity checks", () => {
       TypeError,
     );
   }
+  for (const badOptions of ["bad", [], 7]) {
+    assert.throws(
+      () => mergeLockfile({ base, ours: base, theirs: base }, badOptions as never),
+      TypeError,
+    );
+  }
+  assert.throws(
+    () =>
+      mergeLockfile(
+        { base, ours: base, theirs: base },
+        { labels: { ours: "mine" } } as never,
+      ),
+    (error: unknown) =>
+      error instanceof TypeError && error.message.includes("labels"),
+  );
+  assert.throws(
+    () =>
+      mergeLockfile(
+        { base, ours: base, theirs: base },
+        { markerSize: 7, wholeFile: true } as never,
+      ),
+    (error: unknown) =>
+      error instanceof TypeError && error.message.includes("wholeFile"),
+  );
+});
+
+test("Bun 1.5 lockfile with workspace optionalPeers validates and merges cleanly", () => {
+  const lock = fs.readFileSync(
+    path.resolve(process.cwd(), "test", "fixtures", "optional-peers", "bun.lock"),
+    "utf8",
+  );
+  assert.ok(lock.includes('"optionalPeers"'));
+  const same = mergeLockfile({ base: lock, ours: lock, theirs: lock });
+  assertClean(same);
+  assert.equal(same.text, lock);
+  const ours = lock.replace(
+    '    "packages/app": {\n      "name": "@probe/app",\n      "version": "1.0.0",',
+    '    "packages/app": {\n      "name": "@probe/app",\n      "version": "1.1.0",',
+  );
+  const theirs = lock.replace(
+    '"name": "optional-peers-probe"',
+    '"name": "optional-peers-probe-theirs"',
+  );
+  assert.notEqual(ours, lock);
+  assert.notEqual(theirs, lock);
+  const result = merge(lock, ours, theirs);
+  assertClean(result);
+  parseSem(result.text);
+  assert.ok(
+    result.text.includes('"optionalPeers": [\n        "react",\n      ]'),
+  );
+  assert.ok(result.text.includes('"version": "1.1.0"'));
+  assert.ok(result.text.includes('"name": "optional-peers-probe-theirs"'));
 });
 
 test("whole-file fast paths copy the winning side verbatim after validation", () => {
@@ -1792,6 +1845,192 @@ test("excessive JSON nesting returns invalid-input instead of throwing", () => {
   assert.equal(result.issues[0]!.code, "syntax");
   assert.match(result.issues[0]!.message, /nesting depth/i);
   assert.equal(result.text.startsWith("<<<<<<< ours\n"), true);
+});
+
+test("deleting every member keeps container wrapper comments", () => {
+  const make = (overrides: string, rootName: string): string => `{
+  "lockfileVersion": 2,
+  "configVersion": 1,
+  "workspaces": {
+    "": { "name": "${rootName}" },
+  },
+  "overrides": {
+${overrides}  },
+  "packages": {},
+}
+`;
+  const base = make('    "a": "1.0.0",\n    // tail note\n', "root");
+  const ours = make('    "a": "1.0.0",\n    // tail note\n', "root-ours");
+  const theirs = make('    // tail note\n', "root");
+  const result = merge(base, ours, theirs);
+  assertClean(result);
+  parseSem(result.text);
+  assert.equal(result.text.includes("// tail note"), true);
+  assert.equal(result.text.includes('"a"'), false);
+  assert.equal(result.text.includes('"root-ours"'), true);
+});
+
+test("filling an empty ours container keeps theirs wrapper comments, indentation, and compact lead comments", () => {
+  const make = (overrides: string, rootName = "root"): string => `{
+  "lockfileVersion": 2,
+  "configVersion": 1,
+  "workspaces": {
+    "": { "name": "${rootName}" },
+  },
+  "overrides": ${overrides},
+  "packages": {},
+}
+`;
+  const base = make("{}");
+  const ours = make("{}", "root-ours");
+  const theirs = make('{\n    "a": "1.0.0",\n    // theirs tail\n  }');
+  const result = merge(base, ours, theirs);
+  assertClean(result);
+  parseSem(result.text);
+  assert.ok(result.text.includes('"a": "1.0.0"'));
+  assert.ok(result.text.includes(`"overrides": {
+    "a": "1.0.0"
+    // theirs tail
+  },`));
+
+  const compactTheirs = make('{/* lead note */"a": "1.0.0"}');
+  const compact = merge(base, ours, compactTheirs);
+  assertClean(compact);
+  parseSem(compact.text);
+  assert.ok(compact.text.includes("/* lead note */"));
+  assert.ok(compact.text.includes('"a": "1.0.0"'));
+});
+
+test("comments before the first container member belong to that member and conflict with edits or deletion", () => {
+  const make = (
+    lead: string,
+    aVersion: string,
+    bVersion = "1.0.0",
+    includeA = true,
+  ): string => `{
+  "lockfileVersion": 2,
+  "configVersion": 1,
+  "workspaces": {},
+  "packages": {
+${includeA ? `    // ${lead}\n    "a": ["a@${aVersion}", "", {}],\n` : ""}    "b": ["b@${bVersion}", "", {}],
+  },
+}
+`;
+  const base = make("base note", "1.0.0");
+  const oursComment = make("ours note", "1.0.0");
+  const theirsValue = make("base note", "1.0.1");
+  const result = merge(base, oursComment, theirsValue);
+  assertConflict(result);
+  assert.equal(result.conflicts.length, 1);
+  assert.equal(result.conflicts[0]!.kind, "comment");
+  assert.deepEqual(result.conflicts[0]!.path, ["packages", "a"]);
+  assert.ok(result.text.includes("// ours note"));
+  assert.ok(result.text.includes("// base note"));
+  assertConflictResolvesToSides(result, oursComment, theirsValue);
+  assert.equal(resolveConflict(result, "ours").includes("// ours note"), true);
+  assert.equal(resolveConflict(result, "theirs").includes("// ours note"), false);
+  assert.equal(resolveConflict(result, "theirs").includes("// base note"), true);
+
+  const theirsDelete = make("base note", "1.0.0", "1.0.0", false);
+  const deleted = merge(base, oursComment, theirsDelete);
+  assertConflict(deleted);
+  assert.equal(deleted.conflicts.length, 1);
+  assert.equal(deleted.conflicts[0]!.kind, "comment");
+  assert.deepEqual(deleted.conflicts[0]!.path, ["packages", "a"]);
+  assert.equal(deleted.conflicts[0]!.ours, true);
+  assert.equal(deleted.conflicts[0]!.theirs, false);
+  assertConflictResolvesToSides(deleted, oursComment, theirsDelete);
+  assert.equal(resolveConflict(deleted, "ours").includes("// ours note"), true);
+  assert.equal(resolveConflict(deleted, "theirs").includes("// ours note"), false);
+
+  const theirsOther = make("base note", "1.0.0", "1.0.1");
+  const clean = merge(base, oursComment, theirsOther);
+  assertClean(clean);
+  parseSem(clean.text);
+  assert.ok(clean.text.includes("// ours note"));
+  assert.ok(clean.text.includes("b@1.0.1"));
+});
+
+test("clean deletion vs new reference guard handles peer-qualified package tuples and npm aliases", () => {
+  const base = buildLock({
+    workspaces: {
+      "": { name: "root" },
+      "packages/app": {
+        name: "@fixture/app",
+        version: "1.0.0",
+        dependencies: { "react-dom": "19.0.0" },
+      },
+      "packages/other": { name: "@fixture/other", version: "1.0.0" },
+    },
+    packages: {
+      "@fixture/app": WORKSPACE_TUPLE,
+      "@fixture/other": ["@fixture/other@workspace:packages/other", "", {}],
+      "react-dom": ["react-dom@19.0.0(react@19.0.0)", "", {}],
+    },
+  });
+  const oursDelete = buildLock({
+    workspaces: {
+      "": { name: "root" },
+      "packages/app": { name: "@fixture/app", version: "1.0.0" },
+      "packages/other": { name: "@fixture/other", version: "1.0.0" },
+    },
+    packages: {
+      "@fixture/app": WORKSPACE_TUPLE,
+      "@fixture/other": ["@fixture/other@workspace:packages/other", "", {}],
+    },
+  });
+  const theirsNewRef = buildLock({
+    workspaces: {
+      "": { name: "root" },
+      "packages/app": {
+        name: "@fixture/app",
+        version: "1.0.0",
+        dependencies: { "react-dom": "19.0.0" },
+      },
+      "packages/other": {
+        name: "@fixture/other",
+        version: "1.0.0",
+        dependencies: { "react-dom": "19.0.0" },
+      },
+    },
+    packages: {
+      "@fixture/app": WORKSPACE_TUPLE,
+      "@fixture/other": ["@fixture/other@workspace:packages/other", "", {}],
+      "react-dom": ["react-dom@19.0.0(react@19.0.0)", "", {}],
+    },
+  });
+  const guard = merge(base, oursDelete, theirsNewRef);
+  assertConflict(guard);
+  assert.equal(guard.conflicts.length, 1);
+  assert.equal(guard.conflicts[0]!.kind, "ambiguous");
+  assert.deepEqual(guard.conflicts[0]!.path, ["packages", "react-dom"]);
+  assert.ok(guard.conflicts[0]!.message.includes("(react-dom)"));
+
+  const theirsAlias = buildLock({
+    workspaces: {
+      "": { name: "root" },
+      "packages/app": {
+        name: "@fixture/app",
+        version: "1.0.0",
+        dependencies: { "react-dom": "19.0.0" },
+      },
+      "packages/other": {
+        name: "@fixture/other",
+        version: "1.0.0",
+        dependencies: { rd: "npm:react-dom@19.0.0(react@19.0.0)" },
+      },
+    },
+    packages: {
+      "@fixture/app": WORKSPACE_TUPLE,
+      "@fixture/other": ["@fixture/other@workspace:packages/other", "", {}],
+      "react-dom": ["react-dom@19.0.0(react@19.0.0)", "", {}],
+    },
+  });
+  const aliasGuard = merge(base, oursDelete, theirsAlias);
+  assertConflict(aliasGuard);
+  assert.equal(aliasGuard.conflicts.length, 1);
+  assert.equal(aliasGuard.conflicts[0]!.kind, "ambiguous");
+  assert.deepEqual(aliasGuard.conflicts[0]!.path, ["packages", "react-dom"]);
 });
 
 test("explicit fixture 1 surgical preservation keeps unrelated package entries byte-identical to ours", () => {

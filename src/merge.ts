@@ -7,7 +7,8 @@ import type {
   MergeOptions,
   MergeResult,
 } from "./index.js";
-import type { CommentToken, JsonObject, MemberNode } from "./jsonc.js";
+import { commentsInRange } from "./jsonc.js";
+import type { JsonObject, MemberNode } from "./jsonc.js";
 import {
   closingMarker,
   detectTargetEol,
@@ -760,25 +761,52 @@ function mergeChildren(
 
   if (pending.length > 0) {
     const oursSurvivorKeys = new Set(plan.entries.map((entry) => entry.key));
-    for (const item of pending) {
-      const theirsIndex = theirsKeys.indexOf(item.key);
-      let anchorKey: string | null = null;
-      for (let i = theirsIndex + 1; i < theirsKeys.length; i += 1) {
-        const candidate = theirsKeys[i]!;
-        if (oursSurvivorKeys.has(candidate)) {
-          anchorKey = candidate;
-          break;
-        }
-      }
-      if (anchorKey !== null) {
-        const at = plan.entries.findIndex((entry) => entry.key === anchorKey);
-        if (at >= 0) {
-          plan.entries.splice(at, 0, item.entry);
-          continue;
-        }
-      }
-      plan.entries.push(item.entry);
+    const theirsIndexByKey = new Map<string, number>();
+    for (let i = 0; i < theirsKeys.length; i += 1) {
+      theirsIndexByKey.set(theirsKeys[i]!, i);
     }
+    const nextSurvivor: Array<string | null> = new Array(
+      theirsKeys.length + 1,
+    ).fill(null);
+    let next: string | null = null;
+    for (let i = theirsKeys.length - 1; i >= 0; i -= 1) {
+      const key = theirsKeys[i]!;
+      if (oursSurvivorKeys.has(key)) next = key;
+      nextSurvivor[i] = next;
+    }
+    const anchorBuckets = new Map<string, PlanEntry[]>();
+    const appendEntries: PlanEntry[] = [];
+    for (const item of pending) {
+      const theirsIndex = theirsIndexByKey.get(item.key);
+      const anchorKey =
+        theirsIndex !== undefined && theirsIndex + 1 < nextSurvivor.length
+          ? nextSurvivor[theirsIndex + 1]!
+          : null;
+      if (anchorKey !== null && oursSurvivorKeys.has(anchorKey)) {
+        const bucket = anchorBuckets.get(anchorKey);
+        if (bucket !== undefined) {
+          bucket.push(item.entry);
+        } else {
+          anchorBuckets.set(anchorKey, [item.entry]);
+        }
+      } else {
+        appendEntries.push(item.entry);
+      }
+    }
+    const newEntries: PlanEntry[] = [];
+    for (const entry of plan.entries) {
+      const bucket = anchorBuckets.get(entry.key);
+      if (bucket !== undefined) {
+        newEntries.push(...bucket);
+        anchorBuckets.delete(entry.key);
+      }
+      newEntries.push(entry);
+    }
+    for (const bucket of anchorBuckets.values()) {
+      newEntries.push(...bucket);
+    }
+    newEntries.push(...appendEntries);
+    plan.entries.splice(0, plan.entries.length, ...newEntries);
   }
 
   let hasConflict = false;
@@ -796,9 +824,12 @@ function mergeChildren(
 }
 
 function packageNameFromTupleString(value: string): string {
-  const idx = value.lastIndexOf("@");
-  if (idx <= 0) return value;
-  return value.slice(0, idx);
+  const paren = value.indexOf("(");
+  const core = paren >= 0 ? value.slice(0, paren) : value;
+  const searchFrom = core.startsWith("@") ? 1 : 0;
+  const idx = core.indexOf("@", searchFrom);
+  if (idx <= 0) return core;
+  return core.slice(0, idx);
 }
 
 interface Ref {
@@ -986,12 +1017,12 @@ function memberEndsWithLineComment(
   member: MemberNode,
   doc: SourceDoc,
 ): boolean {
-  let last: CommentToken | null = null;
-  for (const token of doc.comments) {
-    if (token.start < member.snippetStart) continue;
-    if (token.start >= member.rawEnd) break;
-    last = token;
-  }
+  const inMember = commentsInRange(
+    doc.comments,
+    member.snippetStart,
+    member.rawEnd,
+  );
+  const last = inMember.length > 0 ? inMember[inMember.length - 1]! : null;
   if (last === null || last.block || last.end < member.value.end) {
     return false;
   }
@@ -1086,9 +1117,13 @@ function emitObjectPrefixSuffix(
   const text = plan.doc.text;
   if (plan.wrapperOverride === null) {
     if (ast.members.length === 0) {
+      const interior = text.slice(ast.openBrace + 1, ast.closeBrace);
+      if (interior.trim().length === 0) {
+        return { prefix: eol, suffix: eol };
+      }
       return {
-        prefix: "",
-        suffix: "",
+        prefix: normalizeEol(interior, eol),
+        suffix: eol,
       };
     }
     return {
@@ -1146,7 +1181,10 @@ function emitPlanObject(
       if (ast.members.length === 0) {
         emitter.append(text.slice(ast.start, ast.end));
       } else {
-        emitter.append("{}");
+        const { prefix, suffix } = emitObjectPrefixSuffix(plan, emitter, eol);
+        emitter.append(
+          "{" + normalizeEol(prefix + suffix, eol) + "}",
+        );
       }
       return;
     }
@@ -1168,21 +1206,8 @@ function emitPlanObject(
   }
 
   let { prefix, suffix } = emitObjectPrefixSuffix(plan, emitter, eol);
-  if (ast.members.length === 0) {
-    const interior = text.slice(ast.openBrace + 1, ast.closeBrace);
-    if (plan.wrapperOverride === null) {
-      if (interior.includes("//") || interior.includes("/*")) {
-        prefix = normalizeEol(interior, eol);
-      } else {
-        prefix = eol;
-      }
-    }
-    if (prefix.length === 0 || !endsWithLineEnding(prefix)) {
-      prefix = interior.includes("//") || interior.includes("/*")
-        ? prefix + eol
-        : eol;
-    }
-    suffix = eol;
+  if (ast.members.length === 0 && !endsWithLineEnding(prefix)) {
+    prefix += eol;
   }
 
   emitter.append("{");
@@ -1334,6 +1359,16 @@ export function runMerge(
     throw new TypeError(
       "mergeLockfile expects an object with string base, ours, and theirs",
     );
+  }
+  if (options !== undefined && options !== null) {
+    if (typeof options !== "object" || Array.isArray(options)) {
+      throw new TypeError("mergeLockfile options must be an object");
+    }
+    for (const key of Object.keys(options)) {
+      if (key !== "markerSize") {
+        throw new TypeError(`Unknown merge option ${JSON.stringify(key)}`);
+      }
+    }
   }
   const markerSize =
     options !== undefined && options !== null && options.markerSize !== undefined

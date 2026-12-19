@@ -247,6 +247,20 @@ test("invalid inputs return invalid-input conflicts with side, code, offset, lin
       needle: "1]",
     },
     {
+      name: "wrong optionalPeers type",
+      text: `{"lockfileVersion":2,"workspaces":{"":{"optionalPeers":"react"}},"packages":{}}`,
+      side: "ours",
+      code: "unsupported-shape",
+      needle: '"react"',
+    },
+    {
+      name: "wrong optionalPeers element type",
+      text: `{"lockfileVersion":2,"workspaces":{"":{"optionalPeers":["react",1]}},"packages":{}}`,
+      side: "ours",
+      code: "unsupported-shape",
+      needle: "1]",
+    },
+    {
       name: "lockfileVersion other than 2",
       text: `{"lockfileVersion":3,"workspaces":{},"packages":{}}`,
       side: "ours",

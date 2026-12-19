@@ -699,22 +699,22 @@ function finalizeNode(
         : node.closeBrace;
     const trailingLimit = Math.min(lineBreak, boundary);
     let rawEnd = afterCore;
-    for (const token of comments) {
-      if (token.start >= member.value.end && token.start < trailingLimit) {
-        if (token.end > rawEnd) rawEnd = token.end;
-      }
+    const trailingStart = lowerBoundComment(comments, member.value.end);
+    for (let c = trailingStart; c < comments.length; c += 1) {
+      const token = comments[c]!;
+      if (token.start >= trailingLimit) break;
+      if (token.end > rawEnd) rawEnd = token.end;
     }
     member.rawEnd = rawEnd;
 
     let ownedStart = member.keyStart;
-    if (i > 0) {
-      const prev = node.members[i - 1]!;
-      for (const token of comments) {
-        if (token.start >= prev.rawEnd && token.start < member.keyStart) {
-          ownedStart = token.start;
-          break;
-        }
-      }
+    const leadingLower = i > 0 ? node.members[i - 1]!.rawEnd : node.openBrace + 1;
+    const leadingStart = lowerBoundComment(comments, leadingLower);
+    if (
+      leadingStart < comments.length &&
+      comments[leadingStart]!.start < member.keyStart
+    ) {
+      ownedStart = comments[leadingStart]!.start;
     }
     let snippetStart = ownedStart;
     while (snippetStart > 0) {
@@ -729,17 +729,35 @@ function finalizeNode(
   }
 }
 
+function lowerBoundComment(
+  comments: readonly CommentToken[],
+  offset: number,
+): number {
+  let low = 0;
+  let high = comments.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (comments[mid]!.start < offset) {
+      low = mid + 1;
+    } else {
+      high = mid;
+    }
+  }
+  return low;
+}
+
 export function commentsInRange(
   comments: readonly CommentToken[],
   start: number,
   end: number,
 ): CommentToken[] {
   const result: CommentToken[] = [];
-  for (const token of comments) {
+  if (start >= end) return result;
+  let index = lowerBoundComment(comments, start);
+  for (; index < comments.length; index += 1) {
+    const token = comments[index]!;
     if (token.start >= end) break;
-    if (token.start >= start && token.start < end) {
-      result.push(token);
-    }
+    result.push(token);
   }
   return result;
 }

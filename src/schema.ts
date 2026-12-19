@@ -371,6 +371,15 @@ function buildWorkspaceObject(
         });
         break;
       }
+      case "optionalPeers": {
+        validateStringArrayField(member, "optionalPeers");
+        children.set(member.key, {
+          key: member.key,
+          member,
+          val: makeLeaf(doc, member),
+        });
+        break;
+      }
       default:
         fail(
           "unsupported-shape",
@@ -441,11 +450,14 @@ function buildStringMapTopLevel(
   return buildStringMapObject(doc, ast, outer, schema, context);
 }
 
-function validateTrustedDependencies(member: MemberNode): void {
+function validateStringArrayField(
+  member: MemberNode,
+  fieldName: string,
+): void {
   if (member.value.kind !== "array") {
     fail(
       "unsupported-shape",
-      "\"trustedDependencies\" must be an array of strings",
+      `"${fieldName}" must be an array of strings`,
       member.value.start,
     );
   }
@@ -453,7 +465,7 @@ function validateTrustedDependencies(member: MemberNode): void {
     if (element.kind !== "string") {
       fail(
         "unsupported-shape",
-        "\"trustedDependencies\" must contain only strings",
+        `"${fieldName}" must contain only strings`,
         element.start,
       );
     }
@@ -576,7 +588,7 @@ function buildRootObject(doc: SourceDoc, ast: JsonObject): ObjectNodeVal {
         break;
       }
       case "trustedDependencies": {
-        validateTrustedDependencies(member);
+        validateStringArrayField(member, "trustedDependencies");
         children.set(member.key, {
           key: member.key,
           member,

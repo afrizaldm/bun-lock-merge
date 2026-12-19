@@ -63,7 +63,7 @@ function initRepo(dir: string): void {
   gitOk(dir, ["config", "--local", "user.name", "Test User"]);
   gitOk(dir, ["config", "--local", "user.email", "test@example.invalid"]);
   gitOk(dir, ["config", "--local", "core.autocrlf", "false"]);
-  const driver = `${quoteCommandPath(process.execPath)} ${quoteCommandPath(cliPath)} merge-driver %O %A %B %L "%P"`;
+  const driver = `${quoteCommandPath(process.execPath)} ${quoteCommandPath(cliPath)} merge-driver %O %A %B %L`;
   gitOk(dir, [
     "config",
     "--local",
@@ -82,8 +82,8 @@ function initRepo(dir: string): void {
     "--get",
     "merge.bun-lock-merge.driver",
   ]).trim();
-  assert.ok(configured.includes("merge-driver %O %A %B %L"));
-  assert.ok(configured.includes('"%P"'));
+  assert.equal(configured, driver);
+  assert.equal(configured.includes("merge-driver %O %A %B %L"), true);
   assert.equal(gitOk(dir, ["remote"]).trim(), "");
   fs.writeFileSync(
     path.join(dir, ".gitattributes"),
@@ -226,7 +226,7 @@ test(
 );
 
 test(
-  "Git merge driver: quoted %P pathname works in a subdirectory containing spaces",
+  "Git merge driver: path in a subdirectory containing spaces merges and prints the constant diagnostic",
   { skip: skipReason },
   (t) => {
     const repo = tempRepo(t, "bun-lock-merge-git-spaces-");
@@ -273,25 +273,12 @@ test(
     assert.equal(working.includes("<<<<<<< HEAD"), false);
     assert.deepEqual(unmergedStages(repo), [1, 2, 3]);
     const combined = `${merge.stdout}\n${merge.stderr}`;
-    assert.ok(
-      combined.includes("packages/my app/bun.lock"),
-      `expected spaced pathname in merge output:\n${combined}`,
-    );
     const diagnosticLine = combined
       .split(/\r?\n/)
-      .find((line) => line.startsWith("bun-lock-merge: 2 conflict(s) in "));
-    assert.ok(diagnosticLine !== undefined, `missing driver diagnostic:\n${combined}`);
-    const diagnosticMatch =
-      /^bun-lock-merge: 2 conflict\(s\) in ("(?:[^"\\]|\\.)*"); conflict markers written$/.exec(
-        diagnosticLine,
-      );
-    assert.ok(diagnosticMatch !== null, diagnosticLine);
-    const reportedPathname = JSON.parse(diagnosticMatch[1]!) as string;
-    // Git shell-quotes the %P placeholder if it contains spaces; the CLI
-    // reports that argument verbatim through JSON.stringify.
+      .find((line) => line.startsWith("bun-lock-merge: "));
     assert.equal(
-      reportedPathname.replace(/^'|'$/g, ""),
-      "packages/my app/bun.lock",
+      diagnosticLine,
+      "bun-lock-merge: 2 conflict(s); conflict markers written",
     );
     assert.equal(
       fs.existsSync(path.join(repo, "packages", "my app", "bun.lock")),
@@ -299,6 +286,66 @@ test(
     );
     assert.deepEqual(
       fs.readdirSync(path.join(repo, "packages", "my app")).sort(),
+      ["bun.lock"],
+    );
+  },
+);
+
+test(
+  "Git merge driver: shell metacharacters in a path are not executed and the conflict still merges",
+  { skip: skipReason },
+  (t) => {
+    const repo = tempRepo(t, "bun-lock-merge-git-injection-");
+    initRepo(repo);
+    const fixtureRoot = path.resolve(
+      process.cwd(),
+      "fixtures",
+      "dep-same-package-different-version",
+    );
+    const base = fs.readFileSync(
+      path.join(fixtureRoot, "base", "bun.lock"),
+      "utf8",
+    );
+    const ours = fs.readFileSync(
+      path.join(fixtureRoot, "ours", "bun.lock"),
+      "utf8",
+    );
+    const theirs = fs.readFileSync(
+      path.join(fixtureRoot, "theirs", "bun.lock"),
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(repo, ".gitattributes"),
+      "*.lock merge=bun-lock-merge\n",
+    );
+    const weirdSegment = "$(touch pwned) `touch pwned2`";
+    const relativePath = `packages/${weirdSegment}/bun.lock`;
+    writeAndCommit(repo, relativePath, base, "base lockfile in odd path");
+    gitOk(repo, ["checkout", "-b", "ours"]);
+    writeAndCommit(repo, relativePath, ours, "ours changes is-number");
+    gitOk(repo, ["checkout", "main"]);
+    gitOk(repo, ["checkout", "-b", "theirs"]);
+    writeAndCommit(repo, relativePath, theirs, "theirs changes is-number");
+    gitOk(repo, ["checkout", "ours"]);
+    const merge = git(repo, ["merge", "--no-edit", "theirs"]);
+    assert.notEqual(merge.status, 0);
+    const expected = mergeLockfile({ base, ours, theirs });
+    assert.equal(expected.status, "conflict");
+    const filePath = path.join(repo, "packages", weirdSegment, "bun.lock");
+    assert.equal(fs.readFileSync(filePath, "utf8"), expected.text);
+    assert.deepEqual(unmergedStages(repo), [1, 2, 3]);
+    const combined = `${merge.stdout}\n${merge.stderr}`;
+    const diagnosticLine = combined
+      .split(/\r?\n/)
+      .find((line) => line.startsWith("bun-lock-merge: "));
+    assert.equal(
+      diagnosticLine,
+      "bun-lock-merge: 2 conflict(s); conflict markers written",
+    );
+    assert.equal(fs.existsSync(path.join(repo, "pwned")), false);
+    assert.equal(fs.existsSync(path.join(repo, "pwned2")), false);
+    assert.deepEqual(
+      fs.readdirSync(path.join(repo, "packages", weirdSegment)).sort(),
       ["bun.lock"],
     );
   },

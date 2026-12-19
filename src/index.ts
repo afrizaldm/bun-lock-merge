@@ -8,6 +8,7 @@ export interface MergeInput {
   readonly theirs: string;
 }
 
+/** Options for mergeLockfile. Unknown keys are rejected with TypeError. */
 export interface MergeOptions {
   /** Marker character count. Integer 7..64. Default 7. */
   readonly markerSize?: number;

@@ -1,0 +1,162 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }}, Node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            node: "20"
+          - os: ubuntu-latest
+            node: "22"
+          - os: ubuntu-latest
+            node: "24"
+          - os: windows-latest
+            node: "20"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js ${{ matrix.node }}
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+  package:
+    name: Package tarball (Linux, Node 20)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v7
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify tarball contents and installed CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+
+          npm pack --json --pack-destination "$work" > "$work/pack.json"
+
+          node - "$work/pack.json" <<'NODE'
+          const fs = require("node:fs");
+          const [result] = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+          if (!result || !Array.isArray(result.files)) {
+            console.error("error: npm pack did not return a file list");
+            process.exit(1);
+          }
+          const paths = result.files.map((file) => file.path).sort();
+          const allowed = (p) =>
+            ["LICENSE", "README.md", "package.json"].includes(p) || p.startsWith("dist/");
+          const unexpected = paths.filter((p) => !allowed(p));
+          if (unexpected.length > 0) {
+            console.error("error: unexpected files in tarball:", unexpected.join(", "));
+            process.exit(1);
+          }
+          for (const required of ["LICENSE", "README.md", "package.json", "dist/cli.js", "dist/index.js"]) {
+            if (!paths.includes(required)) {
+              console.error("error: missing file in tarball:", required);
+              process.exit(1);
+            }
+          }
+          console.log(`Tarball contents OK (${paths.length} files): ${paths.join(", ")}`);
+          NODE
+
+          tarball="$(node -p "JSON.parse(require('node:fs').readFileSync(process.argv[1], 'utf8'))[0].filename" "$work/pack.json")"
+          mkdir -p "$work/install"
+          npm install --prefix "$work/install" --no-audit --no-fund "$work/$tarball" >/dev/null
+
+          cli="$work/install/node_modules/.bin/bun-lock-merge"
+          expected="$(node -p "require('./package.json').version")"
+          actual="$("$cli" --version)"
+          test "$actual" = "$expected"
+          echo "Installed CLI reports version $actual"
+
+          "$cli" merge \
+            demo/clean/base/bun.lock \
+            demo/clean/ours/bun.lock \
+            demo/clean/theirs/bun.lock \
+            --output "$work/merged.lock"
+          grep -q "is-number" "$work/merged.lock"
+          grep -q "left-pad" "$work/merged.lock"
+          echo "Clean demo merge OK"
+
+          set +e
+          "$cli" merge \
+            fixtures/dep-same-package-different-version/base/bun.lock \
+            fixtures/dep-same-package-different-version/ours/bun.lock \
+            fixtures/dep-same-package-different-version/theirs/bun.lock \
+            --output "$work/conflict.lock"
+          status=$?
+          set -e
+          test "$status" -eq 1
+          grep -q "<<<<<<<" "$work/conflict.lock"
+          grep -q "=======" "$work/conflict.lock"
+          grep -q ">>>>>>>" "$work/conflict.lock"
+          echo "Conflict fixture merge OK (exit 1 with markers)"
+
+  bun-fixtures:
+    name: Bun fixture checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v7
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Set up Bun 1.5.x
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.x
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Verify fixture lockfiles with Bun
+        run: node scripts/verify-fixtures-bun.mjs
+
+      - name: Run built CLI with Bun
+        run: bun dist/cli.js --version
