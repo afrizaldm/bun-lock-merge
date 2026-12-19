@@ -48,7 +48,7 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
     "build:test": "tsc -p tsconfig.test.json",
-    "test": "npm run build:test && node --test .test-dist/test",
+    "test": "npm run build:test && node --test .test-dist/test/cli.test.js .test-dist/test/fixtures.test.js .test-dist/test/git-driver.test.js .test-dist/test/jsonc.test.js .test-dist/test/merge.test.js",
     "prepack": "npm run build",
     "prepublishOnly": "npm run typecheck && npm test"
   },
