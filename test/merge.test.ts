@@ -198,13 +198,12 @@ test("public library contract exports, version, and purity checks", () => {
     "mergeLockfile",
   ]);
   assert.equal("default" in publicModule, false);
-  assert.equal(publicModule.VERSION, "0.1.0");
+  assert.equal(typeof publicModule.VERSION, "string");
   assert.equal(typeof publicModule.mergeLockfile, "function");
   const packageJson = JSON.parse(
     fs.readFileSync(path.resolve(process.cwd(), "package.json"), "utf8"),
   ) as Record<string, unknown>;
   assert.equal(packageJson.name, "bun-lock-merge");
-  assert.equal(packageJson.version, "0.1.0");
   assert.equal(publicModule.VERSION, packageJson.version);
   assert.equal("private" in packageJson, false);
   assert.equal(packageJson.license, "MIT");

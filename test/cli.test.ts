@@ -4,9 +4,15 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { mergeLockfile } from "../src/index.js";
+import { mergeLockfile, VERSION } from "../src/index.js";
 
 const cliPath = path.resolve(process.cwd(), ".test-dist", "src", "cli.js");
+
+const packageVersion = (
+  JSON.parse(
+    fs.readFileSync(path.resolve(process.cwd(), "package.json"), "utf8"),
+  ) as { readonly version: string }
+).version;
 
 interface RunResult {
   readonly status: number | null;
@@ -87,7 +93,16 @@ test("--help and --version follow the CLI contract", () => {
   assert.ok(help.stdout.includes("ignored-pathname"));
   const version = runCli(["--version"]);
   assert.equal(version.status, 0);
-  assert.equal(version.stdout, "0.1.0\n");
+  assert.equal(version.stdout, `${packageVersion}\n`);
+  assert.equal(version.stderr, "");
+});
+
+test("package version, exported VERSION, and CLI --version stay in sync", () => {
+  assert.match(packageVersion, /^\d+\.\d+\.\d+(?:[-+].+)?$/);
+  assert.equal(VERSION, packageVersion);
+  const version = runCli(["--version"]);
+  assert.equal(version.status, 0);
+  assert.equal(version.stdout, `${packageVersion}\n`);
   assert.equal(version.stderr, "");
 });
 

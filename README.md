@@ -1,8 +1,12 @@
 # bun-lock-merge
 
+[![npm version](https://img.shields.io/npm/v/bun-lock-merge)](https://www.npmjs.com/package/bun-lock-merge)
+[![CI status](https://github.com/afrizaldm/bun-lock-merge/actions/workflows/ci.yml/badge.svg)](https://github.com/afrizaldm/bun-lock-merge/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/afrizaldm/bun-lock-merge/blob/main/LICENSE)
+
 Three-way merge library, CLI, and Git merge driver for Bun's `bun.lock` JSONC file.
 
-**Status: 0.1.0, MIT-licensed, published on npm as `bun-lock-merge`.** It has **zero runtime dependencies** and targets Node.js 20+ with ESM. The package publishes with public access (`publishConfig.access: "public"`), includes repository, homepage, and issue metadata, and ships the built CLI as its `bin` entry.
+[`bun-lock-merge`](https://www.npmjs.com/package/bun-lock-merge) is published on npm as a zero-runtime-dependency package for Node.js 20+ and Bun. It ships as ESM with TypeScript declarations and provides a library API, a CLI, and a Git merge driver. See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 The tool is a **structural lockfile merger**. It never runs `bun install`, `git`, or network calls, and it never guesses at versions or ambiguous merges. When it cannot prove a clean edit, it writes Git-style conflict markers and exits with code 1.
 
@@ -63,8 +67,6 @@ Or run the built entry point without installing it:
 node dist/cli.js --version
 node dist/cli.js --help
 ```
-
-The packable tarball contains 15 files: `LICENSE`, `README.md`, `package.json`, and the 12 built files under `dist/`. `prepack` builds `dist`, and `prepublishOnly` runs the typecheck and test suite before publishing.
 
 ## Using with Bun
 
@@ -225,7 +227,7 @@ Do not pass a repository pathname argument in the configured driver command: Git
 3. `%B` (`other`): `theirs` file, read-only.
 4. `%L` (`marker-size`): marker character count, integer `7..64`.
 
-For compatibility with older configurations, the CLI also accepts an optional fifth `<pathname>` argument after `%L` and ignores it. This only prevents an argument-count error; it does not make the Git shell invocation safe. If a pre-release configuration is still stored in your `git config` with `%P`, remove `%P` from that configuration so the driver command uses only `%O %A %B %L`. Git expands `%P` through the shell before the CLI starts, so command substitution in a pathname can execute even though the CLI ignores the fifth argument. The CLI never uses a pathname in diagnostics.
+**Security note:** Configure the driver with exactly `%O %A %B %L`. Do not add a fifth pathname argument or a `%P` placeholder; if an existing configuration contains one, remove it. Git expands placeholders through the shell before the CLI starts, so shell syntax in a pathname could execute even though the CLI ignores a fifth `<pathname>` argument and never uses a pathname in diagnostics. Accepting that optional fifth argument after `%L` is only a compatibility measure for older configurations and does not make the Git shell invocation safe.
 
 Driver mode writes only `%A` atomically, always prints nothing to stdout, and never invokes Git or Bun. A clean merge exits 0 with empty stderr. A conflict exits 1 with the same constant stderr line as direct mode:
 
