@@ -1,7 +1,7 @@
 import { runMerge } from "./merge.js";
 
 /** The published `bun-lock-merge` package version. */
-export const VERSION = "0.1.0";
+export const VERSION = "0.1.1";
 
 /**
  * The three `bun.lock` JSONC texts to merge.
